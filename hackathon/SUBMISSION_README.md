@@ -37,8 +37,8 @@ It reloads the five trained agents and replays their 640 trials on the training 
 |---|---|
 | `starter_optimized.ipynb` | The agent, training, evaluation, reward comparison and new-sheet test |
 | `fabrication.zip` | Trained agents, all trials, an offline replay (`report.html`) and the result tables |
-| `SUBMISSION.md`, `SUPPORTING_INFORMATION.md` | Two-page summary, and the supporting tables, figures and methods |
-| `presentation.pptx` | Slides for the 2-minute video, with the script in the notes |
+| `SUBMISSION.md`, `SUBMISSION.pdf`, `SUPPORTING_INFORMATION.md` | Two-page summary, as text and as a PDF, and the supporting tables, figures and methods |
+| `presentation.pptx` | Seven slides for the 2-minute video, with the script in the notes, and one hidden backup slide |
 | `explainer.gif`, `.mov`, `.png` | How the agent learns, why simulation helps, one win, one loss, and the benefits and costs (52 s) |
 | `new_sheets.gif`, `.mov` | The RL agent on its training sheet and three new ones |
 | `comparison.gif`, `comparison_hard.gif`, `.mov` | Four controllers side by side, on the training target and a sealed maze |

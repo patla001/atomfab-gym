@@ -52,23 +52,21 @@ Test-shot rows average 16 learning runs (exact) and 4 (hybrid). In hybrid MD, ta
 
 ## How Valency MCP Bond shaped this project
 
-I connected Bond to my coding assistant and searched for ways to improve the agent. Seven Bond calls (five meaning-based searches, one citation lookup and one paper lookup) led to three experiments and two close comparisons. The full papers were then read on arXiv.
+I connected Bond to my coding assistant to look for ways to improve the agent. Seven Bond calls (five searches, one citation lookup, one paper lookup) led to three experiments and two comparisons.
 
 | Found with Bond | What I did with it | Effect on the project |
 |---|---|---|
-| Mehta et al. 2022 [1]: explore only what the task needs | Aimed test shots at the kinds of shot the plan uses | **Kept.** Five times fewer damaged test sheets. Completion gain over even shots not confirmed (+1.4 ± 3.4 points) |
+| Mehta et al. 2022 [1]: explore only what the task needs | Aimed test shots at the kinds of shot the plan uses | **Kept.** Five times fewer damaged test sheets. Completion gain not confirmed (+1.4 ± 3.4 points) |
 | Alami et al. 2023 [2]: drop old data after a change | Compared forgetting everything with updating only changed odds | **Kept the partial update.** Forgetting costs 3.3 points if the beam had not changed |
 | Osband et al. 2013 [3]: plan with sampled odds | Tested it while building | **Rejected.** 77.6%, against 77.5% for the existing method |
-| Wu et al. 2025 [4], found as a paper citing [6] | Compared approaches | Autonomous beam removes sulfur from MoS₂ by predefined strategies. My agent plans from learned odds |
-| Narasimha et al. 2025 [5] | Compared approaches | Deep RL on a real microscope, trained on about 5,000 moves and tuned during the build. Supports recalibrating |
+| Wu et al. 2025 [4], found as a paper citing [6] | Compared approaches | It removes sulfur atoms by predefined strategies. My agent plans from learned odds |
+| Narasimha et al. 2025 [5] | Compared approaches | Deep RL on a real microscope, tuned during the build. Supports recalibrating |
 
-**Impact.** Bond turned a listed limitation, a changed beam, into a tested feature. It also pointed to an idea that did not help, which I report. My versions of [1] to [3] are simple stand-ins, not the authors' algorithms.
+**Impact.** Bond turned a listed limitation, a changed beam, into a tested feature. My versions of [1] to [3] are simple stand-ins, not the authors' algorithms.
 
-**Other related work.** Schwarzer et al. [6] also learned beam odds first, on a real microscope, then steered one silicon atom by the shortest path. With my agent's odds, the shortest path built at most 63% of my 128 trials, and planning 85%. Chen et al. [7] moved real silver atoms with deep RL. Vasudevan et al. [8] built silicon clusters in simulated graphene. Their tasks differ from mine, so the percentages cannot be ranked.
+**Other related work.** Schwarzer et al. [6] also learned beam odds first, on a real microscope, then steered one silicon atom by the shortest path. With my agent's odds, the shortest path built at most 63% of my 128 trials, and planning 85%. Chen et al. [7] moved real silver atoms with deep RL. Vasudevan et al. [8] built silicon clusters in simulated graphene. Their tasks differ from mine.
 
-**Limitations.** Rates are synthetic and shared by the new sheets. The agent is told when to recalibrate. On two made-up beams, weaker and harsher, recalibrating did not help (60.1% against 62.5% without it, and 70.3% against 70.6%). Recalibration is an add-on in `improved_agent/`, so `fabrication.zip` holds the agent without it. Exposure is not beam time. MD checks only 1 fs.
-
-Figures, full tables and methods are in [SUPPORTING_INFORMATION.md](SUPPORTING_INFORMATION.md).
+**Limitations.** Rates are synthetic and shared by the new sheets. The agent is told when to recalibrate. On two made-up beams, weaker and harsher, recalibrating did not help (60.1% against 62.5% without it, and 70.3% against 70.6%). Recalibration is an add-on in `improved_agent/`, so `fabrication.zip` holds the agent without it. Exposure is not beam time. MD checks only 1 fs. Figures, full tables and methods are in [SUPPORTING_INFORMATION.md](SUPPORTING_INFORMATION.md).
 
 ## References
 
