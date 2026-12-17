@@ -1,6 +1,6 @@
 # Train on one sheet, build on new ones
 
-An AtomFab hackathon entry. A model-based RL agent learns how the beam behaves on one graphene sheet, then places silicon on sheets it has never seen without new training. Read [SUBMISSION.md](SUBMISSION.md) for the two-page summary and [SUPPORTING_INFORMATION.md](SUPPORTING_INFORMATION.md) for full tables, figures and methods.
+An AtomFab hackathon entry. A model-based RL agent learns how the beam behaves on one graphene sheet, then places silicon on sheets it has never seen without new training. Read [SUBMISSION.pdf](SUBMISSION.pdf) for the two-page summary and [SUPPORTING_INFORMATION.md](SUPPORTING_INFORMATION.md) for full tables, figures and methods.
 
 ![How the RL agent learns, what it does better and what it costs](explainer.gif)
 
@@ -37,7 +37,7 @@ It reloads the five trained agents and replays their 640 trials on the training 
 |---|---|
 | `starter_optimized.ipynb` | The agent, training, evaluation, reward comparison and new-sheet test |
 | `fabrication.zip` | Trained agents, all trials, an offline replay (`report.html`) and the result tables |
-| `SUBMISSION.md`, `SUBMISSION.pdf`, `SUPPORTING_INFORMATION.md` | Two-page summary, as text and as a PDF, and the supporting tables, figures and methods |
+| `SUBMISSION.pdf`, `SUBMISSION.tex`, `SUBMISSION.md`, `SUPPORTING_INFORMATION.md` | Two-page summary, as a PDF, its LaTeX source and plain text, and the supporting tables, figures and methods |
 | `presentation.pptx` | Seven slides for the 2-minute video, with the script in the notes, and one hidden backup slide |
 | `explainer.gif`, `.mov`, `.png` | How the agent learns, why simulation helps, one win, one loss, and the benefits and costs (52 s) |
 | `new_sheets.gif`, `.mov` | The RL agent on its training sheet and three new ones |

@@ -1,0 +1,132 @@
+% Build: latexmk -pdf SUBMISSION.tex
+\documentclass[10pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage[top=.62in,bottom=.68in,left=.8in,right=.8in,footskip=.3in]{geometry}
+\usepackage{microtype,booktabs,tabularx,array,xcolor,titlesec,enumitem,caption}
+\definecolor{accent}{HTML}{1B5FAE}
+\usepackage[colorlinks,allcolors=accent,pdftitle={Train on one sheet, build on new ones},pdfauthor={}]{hyperref}
+\titleformat{\section}{\normalfont\large\bfseries\color{accent}}{\thesection}{.5em}{}
+\titlespacing*{\section}{0pt}{6pt plus 2pt}{2pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{3pt plus 1pt}
+\captionsetup{font=small,labelfont=bf,skip=3pt,justification=raggedright,singlelinecheck=false}
+\newenvironment{tab}[1]{\par\addvspace{4pt}\begin{minipage}{\linewidth}\small\captionof{table}{#1}}{\end{minipage}\par\addvspace{5pt}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\newcommand{\lead}[1]{\textbf{#1}\enspace}
+\renewcommand{\arraystretch}{1.06}
+\newcommand{\arxiv}[1]{\href{https://arxiv.org/abs/#1}{arXiv:#1}}
+
+\begin{document}
+{\LARGE\bfseries Train on one sheet, build on new ones\par}
+\vspace{2pt}{\large\color{black!65}A reinforcement learning agent that places silicon in graphene with a simulated electron beam\par}
+\vspace{4pt}\hrule height .6pt\vspace{4pt}
+
+\section{Target and agents}
+\lead{Target.} Three silicon atoms on alternating corners of one carbon hexagon, the motif of 2D silicon carbide. Carbon 16 is locked and sites 6, 14 and 18 are fragile, so corner 17 can only be entered through a fragile site. Builds start 4 hops away at random, with 24 actions and 36 exposure units.
+
+\lead{Agents.} The \textbf{RL agent} fires 12,288 training shots in hybrid JAX MD, testing whatever it has tried least. It counts the outcomes, then plans the best shot for all 16,215 silicon layouts at every remaining budget. It is told the target, the fragile sites and how swaps move atoms, but not the odds. My \textbf{planner} is given the odds.
+
+\section{Results on the training target}
+\begin{tab}{128 paired hybrid trials, 81 distinct starts, training seed 17, evaluation seed 20261216.}
+\begin{tabularx}{\linewidth}{@{}lRRRRR@{}}
+\toprule
+Controller & Exact builds & Accuracy & Damaged trials & Mean exposure & Mean actions\\
+\midrule
+\textbf{RL agent} & \textbf{109 (85.2\%)} & 90.9\% & 18 & 15.82 & 9.07\\
+Planner, true odds & 108 (84.4\%) & 90.6\% & 19 & 15.31 & 8.65\\
+Graph planner (supplied) & 98 (76.6\%) & 84.1\% & 30 & 11.87 & 5.43\\
+Dose-aware & 79 (61.7\%) & 84.6\% & 49 & 10.15 & 4.63\\
+Learned exposure & 74 (57.8\%) & 71.9\% & 54 & 10.67 & 4.72\\
+Greedy & 52 (40.6\%) & 61.2\% & 67 & 9.40 & 9.40\\
+Starter Q learner / Random & 0 / 0 & 22\% / 21\% & 75 / 90 & 17.3 / 22.2 & 13.1 / 11.3\\
+\bottomrule
+\end{tabularx}
+\end{tab}
+From the same starts, the RL agent alone finished 19 builds and the graph planner alone 8 ($p\approx0.05$), with 33\% more exposure. The best possible average (exact) is 82.7\%. Over 10 training seeds the agent averages 82.6\%.
+
+\section{Main result: new sheets, no new training}
+\begin{tab}{Completed builds of the same agent on six unseen sheets, 64 paired hybrid trials each.}
+\begin{tabularx}{\linewidth}{@{}lRRRR@{}}
+\toprule
+Controller & More walls (2) & Sealed target (2) & Larger, 4 Si (2) & All six\\
+\midrule
+\textbf{RL agent, trained only on my target} & 89\% & 53\% & 90\% & \textbf{77.3\%}\\
+Planner, true odds & 89\% & 52\% & 90\% & 76.8\%\\
+Graph planner, true odds & 84\% & 33\% & 89\% & 68.8\%\\
+\bottomrule
+\end{tabularx}
+\end{tab}
+The RL agent alone finished 50 builds, the graph planner alone 17 ($p<0.001$). These starts were lucky: over 1,000 fresh starts per sheet in the fast simulator, they build 72.5\% and 66.9\%. On 30 random mazes the RL agent led by 6.3 points (95\% interval 3.8 to 8.9), and by 4.4 (2.4 to 6.6) over a planner tuned for each maze.
+
+\section{Reward, a loophole and a failure}
+\lead{Reward.} Mine pays $+10$ for a build, $+1$ per hop closer, $-5$ for damage, $-0.15$ per exposure unit and $-0.02$ per action. Tripling the exposure price saves 28\% of the beam but costs 11 points of completion. Completion only does as well as mine, so the RL agent uses it.
+
+\begin{tab}{The planner with five rewards on the 128 trials.}
+\begin{tabularx}{\linewidth}{@{}lRRRRR@{}}
+\toprule
+ & Mine & Completion only & Damage $\times4$ & No damage penalty & Exposure $\times3$\\
+\midrule
+Completed / damaged (\%) & 84 / 15 & 87 / 13 & 87 / 10 & 79 / 21 & 73 / 26\\
+\bottomrule
+\end{tabularx}
+\end{tab}
+\lead{A loophole, and an agent that checks for it.} Damage risk depends on where the beam aims, not where the atom lands. My agents exploit this: 43 of the RL agent's 47 moves onto fragile sites were stray swaps. Under a stricter rule, where those swaps can cause damage, the RL agent averages 76\% on my target (graph planner 74\%). On the 30 mazes it leads the tuned planner by 1.8 points ($-0.1$ to 3.6, possibly chance). In all 60 training runs it identified the rule.
+
+\lead{A failure.} From sites 14, 19 and 30, the RL agent spent nine commands waiting for a stray swap, and its last shot caused damage at 27 exposure units. The graph planner finished in 4 actions and 10 units.
+
+\section{Recovering when the beam changes}
+Under the simulator's other odds, the trained agent falls from 82.7\% to 67.0\% (exact averages; 80.0\% is possible). It can now fire 384 test shots, update only the odds that look changed, and plan again. That is 3\% of its original training.
+
+\begin{tab}{Completed builds after the beam changes. Test-shot rows average 16 learning runs (exact) and 4 (hybrid).}
+\begin{tabularx}{\linewidth}{@{}lRRR@{}}
+\toprule
+ & Exact average & 128 hybrid builds & Test sheets damaged\\
+\midrule
+No new learning & 67.0\% & 74.2\% & 0\\
+Learns while building, no test shots & 77.5\% & 75.0\% & 0\\
+384 test shots, spread evenly & 77.5\% & 78.9\% & 58\\
+\textbf{384 task-aware test shots} & \textbf{78.8\%} & \textbf{83.2\%} & \textbf{12}\\
+Graph planner, given the new true odds & 78.4\% & 79.7\% & 0\\
+\bottomrule
+\end{tabularx}
+\end{tab}
+In hybrid MD, task-aware recalibration gains 9.0 points over no new learning (95\% interval 2.5 to 15.5). Its lead over the graph planner could be chance. Of the 16 runs, 15 reached 79\% or more and one only 64.4\%.
+
+\section{How Valency MCP Bond shaped this project}
+I connected Bond to my coding assistant to look for ways to improve the agent. Seven Bond calls (five searches, one citation lookup, one paper lookup) led to three experiments and two comparisons.
+
+\begin{tab}{From papers found with Bond to changes in the project.}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.29\linewidth}>{\raggedright\arraybackslash}p{.27\linewidth}L@{}}
+\toprule
+Found with Bond & What I did with it & Effect on the project\\
+\midrule
+Mehta et al.\ 2022 \cite{mehta}: explore only what the task needs & Aimed test shots at the kinds of shot the plan uses & \textbf{Kept.} Five times fewer damaged test sheets. Completion gain not confirmed ($+1.4\pm3.4$ points)\\\addlinespace[2pt]
+Alami et al.\ 2023 \cite{alami}: drop old data after a change & Compared forgetting everything with updating only changed odds & \textbf{Kept the partial update.} Forgetting costs 3.3 points if the beam had not changed\\\addlinespace[2pt]
+Osband et al.\ 2013 \cite{osband}: plan with sampled odds & Tested it while building & \textbf{Rejected.} 77.6\%, against 77.5\% for the existing method\\\addlinespace[2pt]
+Wu et al.\ 2025 \cite{wu}, found as a paper citing \cite{schwarzer} & Compared approaches & It removes sulfur atoms by predefined strategies. My agent plans from learned odds\\\addlinespace[2pt]
+Narasimha et al.\ 2025 \cite{narasimha} & Compared approaches & Deep RL on a real microscope, tuned during the build. Supports recalibrating\\
+\bottomrule
+\end{tabularx}
+\end{tab}
+\lead{Impact.} Bond turned a listed limitation, a changed beam, into a tested feature. My versions of \cite{mehta}, \cite{alami} and \cite{osband} are simple stand-ins, not the authors' algorithms.
+
+\section{Related work and limitations}
+\lead{Related work.} Schwarzer et al.\ \cite{schwarzer} also learned beam odds first, on a real microscope, then steered one silicon atom by the shortest path. With my agent's odds, the shortest path built at most 63\% of my 128 trials, and planning 85\%. Chen et al.\ \cite{chen} moved real silver atoms with deep RL. Vasudevan et al.\ \cite{vasudevan} built silicon clusters in simulated graphene. Their tasks differ from mine.
+
+\lead{Limitations.} Rates are synthetic and shared by the new sheets. The agent is told when to recalibrate. On two made-up beams, weaker and harsher, recalibrating did not help (60.1\% against 62.5\% without it, and 70.3\% against 70.6\%). Recalibration is an add-on in \texttt{improved\_agent/}, so \texttt{fabrication.zip} holds the agent without it. Exposure is not beam time. MD checks only 1\,fs. Figures, full tables and methods are in the \href{https://github.com/patla001/atomfab-gym/blob/main/hackathon/SUPPORTING_INFORMATION.md}{supporting information}. Code: \href{https://github.com/patla001/atomfab-gym}{github.com/patla001/atomfab-gym}.
+
+\titlespacing*{\section}{0pt}{5pt}{1pt}
+\begingroup\footnotesize
+\begin{thebibliography}{9}\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{mehta} Mehta et al. Exploration via Planning for Information about the Optimal Trajectory. 2022. \arxiv{2210.04642}
+\bibitem{alami} Alami, Mahfoud, Moulines. Restarted Bayesian Online Change-point Detection for Non-Stationary Markov Decision Processes. 2023. \arxiv{2304.00232}
+\bibitem{osband} Osband, Van Roy, Russo. (More) Efficient Reinforcement Learning via Posterior Sampling. 2013. \arxiv{1306.0940}
+\bibitem{wu} Wu et al. Autonomous Fabrication of Tailored Defect Structures in 2D Materials using Machine Learning-enabled Scanning Transmission Electron Microscopy. 2025. \arxiv{2507.01194}
+\bibitem{narasimha} Narasimha et al. Automated Construction of Artificial Lattice Structures with Designer Electronic States. 2025. \arxiv{2508.02581}
+\bibitem{schwarzer} Schwarzer et al. Learning and Controlling Silicon Dopant Transitions in Graphene using Scanning Transmission Electron Microscopy. 2023. \arxiv{2311.17894}
+\bibitem{chen} Chen et al. Precise atom manipulation through deep reinforcement learning. \emph{Nat. Commun.} 13, 7499, 2022. \href{https://doi.org/10.1038/s41467-022-35149-w}{doi:10.1038/s41467-022-35149-w}
+\bibitem{vasudevan} Vasudevan et al. Exploring Electron Beam Induced Atomic Assembly via Reinforcement Learning in a Molecular Dynamics Environment. 2021. \arxiv{2104.11635}
+\end{thebibliography}
+\endgroup
+\end{document}
