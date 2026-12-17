@@ -1,5 +1,7 @@
 # Train on one sheet, build on new ones
 
+**Microscopy Hackathon 3 – Challenge 3.18: Reinforcement learning for atomic fabrication**
+
 An AtomFab hackathon entry. A model-based RL agent learns how the beam behaves on one graphene sheet, then places silicon on sheets it has never seen without new training. Read [SUBMISSION.pdf](SUBMISSION.pdf) for the two-page summary and [SUPPORTING_INFORMATION.md](SUPPORTING_INFORMATION.md) for full tables, figures and methods.
 
 ![How the RL agent learns, what it does better and what it costs](explainer.gif)
