@@ -1,5 +1,7 @@
 # AtomFab Gym
 
+> **Hackathon entry: Train on one sheet, build on new ones.** Start with [hackathon/SUBMISSION_README.md](hackathon/SUBMISSION_README.md) or the [two-page summary](hackathon/SUBMISSION.md). This repository is a fork of [glorenz1/atomfab-gym](https://github.com/glorenz1/atomfab-gym), which provides the simulator.
+
 AtomFab Gym is an open-source Gymnasium environment for reinforcement learning and autonomous atomic fabrication using simulated electron-beam manipulation. It enables researchers to construct user-defined atomic structures, investigate beam-action policies and develop reward functions for efficient atomic manipulation.
 
 ![Synthetic graphene simulation showing four beam actions moving silicon onto the six sites of a hexagon](docs/fabrication.gif)
