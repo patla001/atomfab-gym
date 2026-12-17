@@ -56,6 +56,7 @@ Add `--report-only` to the study scripts to print the saved results instead of r
 |---|---|
 | Two-page paper | [SUBMISSION.pdf](hackathon/SUBMISSION.pdf) (LaTeX source: [SUBMISSION.tex](hackathon/SUBMISSION.tex)) |
 | Supporting information, with figures and methods | [SUPPORTING_INFORMATION.md](hackathon/SUPPORTING_INFORMATION.md) |
+| **Video pitch (2:50)** | [RL-atomic-fabricationpresentation-EzerPatlan.mp4](hackathon/RL-atomic-fabricationpresentation-EzerPatlan.mp4) |
 | Slides for the 2-minute video, with the script in the notes | [presentation.pdf](hackathon/presentation.pdf), [presentation.pptx](hackathon/presentation.pptx) |
 | Explainer animation (52 s) | [explainer.gif](hackathon/explainer.gif), [explainer.mov](hackathon/explainer.mov) |
 | The agent on new sheets | [new_sheets.gif](hackathon/new_sheets.gif), [new_sheets.mov](hackathon/new_sheets.mov) |
