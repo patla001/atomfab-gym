@@ -1,155 +1,84 @@
-# AtomFab Gym
+# Microscopy Hackathon 3 – Challenge 3.18: Reinforcement learning for atomic fabrication
 
-> **Microscopy Hackathon 3 – Challenge 3.18: Reinforcement learning for atomic fabrication.** Entry: *Train on one sheet, build on new ones.* By Ezer Patlan, San Diego State University ([epatlan1742@sdsu.edu](mailto:epatlan1742@sdsu.edu)). Start with [hackathon/SUBMISSION_README.md](hackathon/SUBMISSION_README.md) or the [two-page summary](hackathon/SUBMISSION.pdf). This repository is a fork of [glorenz1/atomfab-gym](https://github.com/glorenz1/atomfab-gym), which provides the simulator.
+**Train on one sheet, build on new ones**
+Ezer Patlan, San Diego State University ([epatlan1742@sdsu.edu](mailto:epatlan1742@sdsu.edu))
 
-AtomFab Gym is an open-source Gymnasium environment for reinforcement learning and autonomous atomic fabrication using simulated electron-beam manipulation. It enables researchers to construct user-defined atomic structures, investigate beam-action policies and develop reward functions for efficient atomic manipulation.
+A model-based reinforcement learning agent learns how a simulated electron beam moves silicon atoms in graphene. It learns on one sheet, then builds on sheets it has never seen, with no new training.
 
-![Synthetic graphene simulation showing four beam actions moving silicon onto the six sites of a hexagon](docs/fabrication.gif)
+![How the agent learns, what it does better and what it costs](hackathon/explainer.gif)
 
-*In this [seeded synthetic episode](docs/validation.md#readme-replay), a controller with greedy positioning and learned exposure completes a silicon ring in four actions. The animation interpolates between recorded site exchanges.*
+## Results
 
-On a periodic graphene sheet, an agent selects a silicon dopant, a neighboring carbon and an exposure. It observes the resulting configuration and decides where to aim next. The default simulator samples fast stochastic exchanges, misses and damage. Optional research environments model beam position, physical dwell, recoil and atomic relaxation.
+- **Training sheet:** 85.2% of 128 builds in hybrid JAX MD, against 76.6% for the best supplied baseline.
+- **Six new sheets, no new training:** 72.5% against 66.9% for the graph planner, over 6,000 fresh starts.
+- **After the beam changes:** 384 test shots bring it back from 74.2% to 83.2%, using ideas from papers found with Valency MCP Bond (see below).
 
-## Installation
+## How Valency MCP Bond was used
 
-From a checkout with Python 3.11 or newer, run
+I connected [Valency MCP Bond](https://www.valency.io) to my coding assistant and made seven calls to it: five searches, one citation lookup and one paper lookup. They found papers [1]–[5] below. I tested three of their ideas in the simulator:
+
+| Paper found with Bond | Idea tested | Result |
+|---|---|---|
+| Mehta et al. 2022 [1] | Aim test shots where the plan needs them | **Kept:** 12 damaged test sheets instead of 58 |
+| Alami et al. 2023 [2] | Update the agent after the beam changes | **Adapted:** update only the odds that changed |
+| Osband et al. 2013 [3] | Plan with sampled odds | **Rejected:** no real gain (77.6% against 77.5%) |
+
+Together these took the agent from 74.2% to 83.2% after the beam changed. Every Bond call is listed in the [supporting information](hackathon/SUPPORTING_INFORMATION.md#how-valency-mcp-bond-was-used). The code is in [few_shots.py](hackathon/improved_agent/few_shots.py), [bond_ideas.py](hackathon/improved_agent/bond_ideas.py) and [bond_figure.py](hackathon/improved_agent/bond_figure.py).
+
+![Completed builds after the beam changed](hackathon/improved_agent/bond_ideas.png)
+
+## 1. Install
+
+Use Python 3.11. From a terminal:
 
 ```sh
-python3.11 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
+git clone https://github.com/patla001/atomfab-gym.git
+cd atomfab-gym
+python3.11 -m venv .venv && . .venv/bin/activate
+python -m pip install -e ".[notebook,physics]"
 ```
 
-The CPU environment uses Gymnasium, NumPy, SciPy and ASE. The notebook extra includes pandas, JupyterLab and the interactive editor. Choose the extras needed for your experiment.
+A CPU is enough. The saved results used JAX 0.4.38 on an Intel Mac, because the pinned JAX 0.8.3 does not install there.
 
-```sh
-python -m pip install ".[notebook]"          # Synthetic training and visualization
-python -m pip install ".[notebook,ppo]"      # Optional masked PPO with PyTorch
-python -m pip install ".[notebook,physics]"  # Hackathon and JAX MD research
-python -m pip install ".[notebook,reactive]" # Physics plus tblite for GFN1-xTB
-```
+## 2. Run
 
-## Quick start
+| Step | Command | Time on an 8-core CPU |
+|---|---|---:|
+| Train, evaluate and write `fabrication.zip` | `python -m jupyter lab hackathon/starter_optimized.ipynb`, then **Run All Cells** | about 8 min |
+| Replay the saved agents without training | unzip `hackathon/fabrication.zip`, then run `python fabrication_policy.py` in that folder | under 1 min |
+| Changed-beam study | `cd hackathon/improved_agent`, then `python few_shots.py`, `python bond_ideas.py` and `python bond_figure.py` | about 20 min |
 
-```python
-import gymnasium as gym
-import atomfab_gym
-from atomfab_gym import FabricationEnv, RunSettings, StructureDesign, decode_action
+Add `--report-only` to the study scripts to print the saved results instead of running them again.
 
-design = StructureDesign("Bent trimer", nx=2, ny=2, target=(2, 3, 12),
-                         protected=(6,), sensitive=(3, 4))
-settings = RunSettings(displacement=2, actions=18, exposure=32)
+## 3. Paper, slides and videos
 
-with gym.make("atomfab_gym/Fabrication-v0", design=design, settings=settings,
-              render_mode="ansi") as env:
-    env.action_space.seed(42)
-    obs, info = env.reset(seed=17)
-    while True:
-        action = env.action_space.sample(mask=obs["action_mask"])
-        obs, reward, terminated, truncated, info = env.step(action)
-        print(decode_action(action), info["event"], reward)
-        if terminated or truncated:
-            break
-    print(env.render())
-```
-
-`FabricationEnv(design, settings)` provides the same environment directly. Seed the policy or action space separately from the environment. Reset after either stopping flag. Use `render_mode="rgb_array"` for images.
-
-## Creating custom atomic structures
-
-A sheet has `4 * nx * ny` zero-based sites. The target determines the conserved silicon count. Draw connected clusters, separate islands, rings or lettering in the [interactive notebook](notebooks/interactive_fabrication.ipynb), or supply sites directly.
-
-```python
-from atomfab_gym import FabricationEnv, RunSettings, StructureDesign
-
-pair = StructureDesign("Pair", 3, 3, target=(4, 5), initial=(3, 5))
-islands = StructureDesign("Two islands", 3, 3, target=(4, 5, 24, 25),
-                          protected=(8, 9), sensitive=(20, 21))
-with FabricationEnv(pair, manual=True) as env:
-    obs, info = env.reset(seed=3)  # Use the explicit initial sites.
-with FabricationEnv(pair, RunSettings(displacement=3), targets=[pair, islands]) as env:
-    obs, info = env.reset(seed=3)  # Sample a target and a start three hops away.
-```
-
-Randomized starts use legal reverse exchanges. Manual starts must admit a path within both budgets. Protected carbon stays fixed and sensitive sites use different rates. Graph reachability alone establishes neither experimental stability nor the probability of success.
-
-## Actions and observations
-
-For `K` reserved silicon slots the space is `Discrete(9 * K)`. Select a persistent Si slot, one of its three ordered neighbors and 1–3 synthetic exposure units. Import `encode_action(slot, neighbor, exposure)`, `decode_action(action)`, `legal_actions(obs)` and `silicon_sites(obs)` from `atomfab_gym`. The latter returns the current site of each Si in slot order. The mask allows detours that increase target distance.
-
-Observations contain current and target occupancy, protection, atom IDs, connectivity, remaining budgets, transition probabilities and the legal command mask. Step diagnostics include requested and realized motion, beam position, exposure, distance and occupancy changes, model scope and reward components. See the [public interface](docs/custom-agents.md) for shapes, units and stopping rules.
-
-## Custom reward functions
-
-Pass `reward_weights=StructureRewards(exposure=0.2, action=0.05)` to tune the original objective. Alternatively supply a callback returning a number or named signed components. The environment sums the components and records them in `info["reward_terms"]`.
-
-```python
-from atomfab_gym import FabricationEnv, RewardTransition, StructureRewards
-
-def objective(t: RewardTransition):
-    return {"success": 10.0 * t.info["success"],
-            "exposure": -0.1 * t.info["step_exposure"],
-            "damage": -4.0 * (t.info["event"] == "damage")}
-
-with FabricationEnv(design, settings, reward_fn=objective) as env:
-    obs, _ = env.reset(seed=17)
-    obs, reward, terminated, truncated, info = env.step(env.action_space.sample(mask=obs["action_mask"]))
-```
-
-Callbacks receive read-only snapshots after the simulator has resolved the action. [Reward examples](docs/custom-agents.md#reward-functions) include sparse feedback, geometry and a Gymnasium wrapper.
-
-## Training autonomous agents
-
-The environment supports tabular learning, masked neural policies, graph models, planning and custom controllers. This example learns all three beam decisions through the public API.
-
-```python
-from atomfab_gym.agents.tabular_agent import Agent
-from atomfab_gym.agents.reference import ExposureAgent
-
-with FabricationEnv(design, settings) as env:
-    policy = Agent.train(env, steps=1024, seed=17)
-    hybrid = ExposureAgent.train(env, steps=1024, seed=17)
-```
-
-The Q table learns complete commands for a fixed target. Its key contains Si sites in slot order and omits remaining budgets. Unseen configurations use the first legal command. Coverage can drop sharply as the number of dopants grows. The hybrid uses greedy spatial control and learns immediate rewards for exposure levels on ordinary and sensitive sites. Both support `save(path)` and class-level `load(path)` for JSON checkpoints. For variable targets, condition the policy on target occupancy and reserve enough silicon slots for the largest drawing.
-
-## Evaluation metrics
-
-```python
-from atomfab_gym.evaluation.policy import EvaluationPlan, evaluate
-
-plan = EvaluationPlan(design, settings, episodes=12)
-report = evaluate(plan, policy, seed=845319, comparators={"exposure": hybrid},
-                  baselines=("random", "greedy", "dose_aware"))
-print(report["summaries"]["policy"])
-```
-
-The evaluator pairs starts, budgets, transition laws and stochastic streams. It measures target accuracy, exact completion, matching distance, damage, exposure, action count, efficiency, computational time and reliability independently of training reward. Use `comparators={"another policy": other_policy}` to compare your own agents. [Metric definitions and replay](docs/evaluation.md)
-
-## Example notebooks
-
-Run `python -m jupyter lab examples/trimer.ipynb` after installing the notebook extra. Examples train from scratch, display the structure, evaluate paired trials and show an interactive replay. They store generated artifacts in temporary directories outside the checkout.
-
-| Notebook | Experiment |
+| What | File |
 |---|---|
-| [Bent trimer](examples/trimer.ipynb) | Compare distance-shaped and completion-only Q-learning with the same task, seed and interaction count. |
-| [Hexagon](examples/hexagon.ipynb) | Compare full beam-action learning with an exposure learner using greedy spatial decisions. |
-| [Islands](examples/islands.ipynb) | Trace coordinated decisions across disconnected pairs and compare planners. |
-| [UTK lettering](examples/utk.ipynb) | Compare masked PPO, learned exposure, greedy control and planning for 50 Si atoms. Install `".[notebook,ppo]"`. |
+| Two-page paper | [SUBMISSION.pdf](hackathon/SUBMISSION.pdf) (LaTeX source: [SUBMISSION.tex](hackathon/SUBMISSION.tex)) |
+| Supporting information, with figures and methods | [SUPPORTING_INFORMATION.md](hackathon/SUPPORTING_INFORMATION.md) |
+| Slides for the 2-minute video, with the script in the notes | [presentation.pdf](hackathon/presentation.pdf), [presentation.pptx](hackathon/presentation.pptx) |
+| Explainer animation (52 s) | [explainer.gif](hackathon/explainer.gif), [explainer.mov](hackathon/explainer.mov) |
+| The agent on new sheets | [new_sheets.gif](hackathon/new_sheets.gif), [new_sheets.mov](hackathon/new_sheets.mov) |
+| Four controllers side by side | [comparison.gif](hackathon/comparison.gif), [comparison_hard.gif](hackathon/comparison_hard.gif) |
 
-## Hackathon
+## 4. Where the code is
 
-The [AtomFab hackathon](hackathon/) uses `FabricationEnv(..., backend="hybrid")` for training, evaluation and submission replay. Install `.[notebook,physics]` and open the [starter notebook](hackathon/starter.ipynb) to design a structure, train an agent and compare it against reference controllers. JAX MD relaxes each proposed exchange and the simulator verifies the resulting sites and bonds. Exchange proposals and damage use synthetic probabilities.
+| Folder or file | Contents |
+|---|---|
+| [hackathon/starter_optimized.ipynb](hackathon/starter_optimized.ipynb) | The agent, training, evaluation, reward comparison and new-sheet test |
+| [hackathon/improved_agent/](hackathon/improved_agent/) | Studies behind the final agent, edge cases, ideas from papers and the changed-beam study |
+| [hackathon/robustness_study.py](hackathon/robustness_study.py) | 30 random mazes and stronger baselines |
+| [hackathon/explain_rl.py](hackathon/explain_rl.py), `animate_*.py` | Make the animations |
+| [hackathon/README.md](hackathon/README.md) | The organizers' challenge instructions |
+| [ATOMFAB_GYM.md](ATOMFAB_GYM.md), [atomfab_gym/](atomfab_gym/) | The simulator by the organizers, forked from [glorenz1/atomfab-gym](https://github.com/glorenz1/atomfab-gym) (MIT license) |
 
-## Simulation backends and scientific limitations
+## References
 
-The default model uses synthetic categorical probabilities on fixed sites. Exposure has no validated conversion to physical fabrication time. A trained policy's performance is specific to its model and task distribution.
-
-The [beam physics notebook](notebooks/beam_physics.ipynb) explores electron-impact MD under fixed normal incidence. The [atomistic guide](notebooks/graphene_environment_guide.ipynb) traces rate sampling and product verification. Other backends include distance priors, literature rates, guided MD, hybrid atomistic models and experimental model interfaces. Each has its own applicability checks. Isolated-dopant evidence does not establish transfer to interacting silicon structures. [Scientific models and limitations](docs/scientific-backends.md)
-
-## Documentation and license
-
-- [Public API and training](docs/custom-agents.md) · [Independent evaluation](docs/evaluation.md)
-- [Migration from fabrication_gym](docs/package-migration.md) · [Regression results](docs/validation.md) · [Large structures](docs/large-structure-validation.md)
-
-Original code is distributed under the [MIT License](LICENSE). The two LAMMPS parameter tables and adapted Putting Dune rate formulas retain their upstream terms. See the [third-party notices](licenses/NOTICES.txt).
+1. Mehta et al. Exploration via Planning for Information about the Optimal Trajectory. 2022. [arXiv:2210.04642](https://arxiv.org/abs/2210.04642)
+2. Alami, Mahfoud, Moulines. Restarted Bayesian Online Change-point Detection for Non-Stationary Markov Decision Processes. 2023. [arXiv:2304.00232](https://arxiv.org/abs/2304.00232)
+3. Osband, Van Roy, Russo. (More) Efficient Reinforcement Learning via Posterior Sampling. 2013. [arXiv:1306.0940](https://arxiv.org/abs/1306.0940)
+4. Wu et al. Autonomous Fabrication of Tailored Defect Structures in 2D Materials using Machine Learning-enabled STEM. 2025. [arXiv:2507.01194](https://arxiv.org/abs/2507.01194)
+5. Narasimha et al. Automated Construction of Artificial Lattice Structures with Designer Electronic States. 2025. [arXiv:2508.02581](https://arxiv.org/abs/2508.02581)
+6. Schwarzer et al. Learning and Controlling Silicon Dopant Transitions in Graphene using STEM. 2023. [arXiv:2311.17894](https://arxiv.org/abs/2311.17894)
+7. Chen et al. Precise atom manipulation through deep reinforcement learning. Nat. Commun. 13, 7499, 2022. [doi:10.1038/s41467-022-35149-w](https://doi.org/10.1038/s41467-022-35149-w)
+8. Vasudevan et al. Exploring Electron Beam Induced Atomic Assembly via Reinforcement Learning in a Molecular Dynamics Environment. 2021. [arXiv:2104.11635](https://arxiv.org/abs/2104.11635)

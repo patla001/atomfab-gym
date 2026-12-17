@@ -261,4 +261,4 @@ Bond supplied the papers, abstracts and citation links. The full texts came from
 
 Run `hackathon/starter_optimized.ipynb` from top to bottom, about 8 minutes on an 8-core CPU. To replay the saved agents, extract `fabrication.zip` and run `python fabrication_policy.py` in that folder. To repeat the changed-beam study, run `few_shots.py`, `bond_ideas.py` and `bond_figure.py` in `improved_agent/`, about 20 minutes in total.
 
-`SUBMISSION_README.md` lists the other scripts and files.
+The repository [README](../README.md) lists the other scripts and files.

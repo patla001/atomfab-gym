@@ -17,6 +17,7 @@ from atomfab_gym.environments.lattice import Lattice
 from atomfab_gym.agents.reference import baseline
 
 HERE = Path(__file__).resolve().parent
+# Unpack the saved agent code and learned odds from fabrication.zip into a temporary folder and import them
 SAVED = tempfile.TemporaryDirectory()
 with ZipFile(HERE.parent / "fabrication.zip") as archive:
     for item in ("planning_agent.py", "learned-agent.npz"):
@@ -24,11 +25,14 @@ with ZipFile(HERE.parent / "fabrication.zip") as archive:
 sys.path.insert(0, SAVED.name)
 from planning_agent import PlanningAgent, plan_rewards
 
+# Neighbor lists on the 4 x 3 sheet. nb(i, ...) gives the neighbors of site i, leaving out the listed sites.
 N = [list(map(int, r)) for r in Lattice(4, 3).neighbors]
 nb = lambda i, *no: [j for j in N[i] if j not in no]
 RS = RunSettings
 a, b = 29, N[29][0]
 ring = dict(target=(15, 17, 29), protected=(16,))
+# Each case: (pattern, run settings). StructureDesign(name, nx, ny, target sites, protected=locked sites,
+# sensitive=fragile sites). RunSettings(...) holds the run limits; "stochastic" selects the other beam table.
 CASES = {
  "One Si": (StructureDesign("c", 4, 3, (17,), protected=(16,), sensitive=tuple(nb(17, 16))), RS(4, 24, 36)),
  "Two bonded Si": (StructureDesign("c", 4, 3, (a, b), protected=(nb(b, a)[0],), sensitive=tuple(nb(a, b))), RS(4, 24, 36)),
@@ -43,6 +47,7 @@ CASES = {
 TRIALS = 128
 
 def run(policy, design, settings, backend="hybrid"):
+    """Play TRIALS builds from fixed seeds. Each: (completed, last event, shots, exposure used)."""
     env, out = FabricationEnv(design, settings, backend=backend), []
     for t in range(TRIALS):
         obs, _ = env.reset(seed=777000 + t); seen = []
@@ -53,9 +58,12 @@ def run(policy, design, settings, backend="hybrid"):
     return out
 
 def job(name):
+    """Plan for one case with the saved odds and with the published odds, then play all agents in hybrid JAX MD."""
     t0 = time.time(); design, settings = CASES[name]
     obs, _ = FabricationEnv(design, settings, backend="fast").reset(seed=1)
+    # The saved agent plans for this new pattern with no new shots
     old = PlanningAgent.load(Path(SAVED.name) / "learned-agent.npz"); rl = old.plan_for(obs)
+    # Same planning and reward weights, but with the odds given in the observation
     known, = plan_rewards(obs, [rl.weights])
     agents = {"rl": rl, "known": known, "graph": baseline("planner")}
     extra = {}
@@ -68,6 +76,7 @@ def job(name):
     return dict(name=name, layouts=rl.info["layouts"], every=rl.info["every_layout"], res=res, sec=time.time() - t0, **extra)
 
 if __name__ == "__main__":
+    # One job per case. A failed case is reported and skipped. Each line prints completions, damage and mean exposure.
     with ProcessPoolExecutor(5, mp_context=get_context("spawn")) as pool:
         futs = {n: pool.submit(job, n) for n in CASES}
         done = []

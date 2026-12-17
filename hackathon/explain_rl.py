@@ -23,6 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
+# Colors, frame rate, the Sheet panel and the GIF palette come from animate_transfer.py.
 from animate_transfer import AMBER, BLUE, CARBON, FPS, GREEN, GRID, INK, MUTED, ORANGE, RED, VIOLET, Sheet, gif_palette
 from atomfab_gym import FabricationEnv, RunSettings, StructureDesign, silicon_sites
 
@@ -37,14 +38,18 @@ class Recorder:
         self.env, self.shots = env, []
 
     def reset(self, **options):
+        """Reset the wrapped environment and remember the observation."""
         self.obs, info = self.env.reset(**options)
         return self.obs, info
 
     def step(self, action):
+        """Take one step and record the shot: action, event, aimed site, and silicon sites before and after."""
         before, sites = self.obs, silicon_sites(self.obs)
         result = self.env.step(action)
         self.obs, info = result[0], result[4]
+        # `several`: the action mask allows more than one choice in this action's group of nine.
         several = before["action_mask"].reshape(-1, 3, 3)[action // 9].any(axis=1).sum() > 1
+        # `fragile`: the aimed site's damage chance at the lowest dose is above 10%. `units` is the dose, 0 to 2.
         site = info["requested_site"]
         self.shots.append(dict(action=int(action), event=info["event"], requested_site=int(site), before=list(map(int, sites)),
                                sites_by_slot=list(map(int, silicon_sites(self.obs))), several=bool(several),
@@ -53,6 +58,7 @@ class Recorder:
 
 
 def load(path):
+    """Unpack the agent code and weights from the ZIP, and read the report, transfer and training files."""
     with ZipFile(path) as archive, TemporaryDirectory() as folder:
         for name in ("planning_agent.py", "learned-agent.npz"):
             archive.extract(name, folder)
@@ -65,12 +71,14 @@ def load(path):
 
 
 def environment(report):
+    """Rebuild the fast environment from the report. Returns (environment, structure)."""
     s, r = report["declaration"]["structure"], report["declaration"]["settings"]
     design = StructureDesign(**{k: s[k] for k in ("name", "nx", "ny", "target", "protected", "sensitive")})
     return FabricationEnv(design, RunSettings(**r), backend="fast"), s
 
 
 def training_shots(module, agent, report, training):
+    """Repeat the agent's training with a Recorder, check that it matches the saved agent, and return the shots."""
     env = Recorder(environment(report)[0])
     again = module.PlanningAgent.learn(env, steps=training["learner"]["steps"], seed=training["seed"])
     if not np.allclose(again.info["learned_rates"], agent.info["learned_rates"]):
@@ -83,6 +91,7 @@ def chances(module, agent, report, trial):
     obs, _ = environment(report)[0].reset(seed=0)
     model, out = module._Model(obs, 20_000, None), []
     for frame in report["runs"]["learned"][trial]["frames"]:
+        # Damage scores 0 and the finished layout 1; otherwise plan again with the actions and beam left.
         layout = tuple(sorted(frame["sites_by_slot"]))
         if frame.get("event") == "damage":
             out.append(0.)
@@ -107,6 +116,7 @@ class Panel(Sheet):
         self.note.set(fontsize=14)
 
     def draw(self, step, x):
+        """Like Sheet.draw, but also marks damage and labels each shot with its number and event."""
         if step >= len(self.frames):
             return self.beam.set_sizes([0])
         super().draw(step, x)
@@ -122,6 +132,7 @@ class Panel(Sheet):
 
 
 def canvas(number, kind, color, title):
+    """Blank 1280x720 figure with a numbered scene tag and a title. Returns (figure, caption text)."""
     fig = plt.figure(figsize=(12.8, 7.2), dpi=100)
     fig.text(.035, .935, f"{number}  {kind}", fontsize=17, weight="bold", color="white", va="center",
              bbox=dict(boxstyle="round,pad=.45", facecolor=color, edgecolor="none"))
@@ -130,6 +141,7 @@ def canvas(number, kind, color, title):
 
 
 def legend(fig, column=False):
+    """Add the marker legend: a row at the bottom, or a column when `column` is true."""
     marks = (("o", 11, BLUE, "white", "Silicon"), ("o", 14, "none", GREEN, "Target"), ("D", 11, "none", ORANGE, "Fragile"),
              ("s", 12, "none", VIOLET, "Locked"), ("o", 17, "#fadb99", "none", "Beam aim (bigger = stronger)"))
     handles = [plt.Line2D([], [], ls="", marker=m, ms=ms, mfc=f, mec=e, mew=2, label=t) for m, ms, f, e, t in marks]
@@ -141,15 +153,19 @@ def legend(fig, column=False):
 
 
 def grab(fig):
+    """Render the figure and return it as an RGB array."""
     fig.canvas.draw()
     return np.asarray(fig.canvas.buffer_rgba())[..., :3].copy()
 
 
 def scene_learn(shots, agent, report, slide=False):
+    """Scene 1: replay the first training episode, then fast-forward, while bars show the odds learned so far."""
     env, structure = environment(report)
     obs, _ = env.reset(seed=0)
+    # One ordinary and one fragile site; `truth` holds their true swap odds at 1, 2 and 3 units.
     fragile, ordinary = structure["sensitive"][0], next(i for i in range(len(obs["protected"])) if i not in structure["sensitive"])
     truth = 100 * np.concatenate((obs["site_rates"][ordinary, :, 0], obs["site_rates"][fragile, :, 0]))
+    # Slide mode is a short, wide figure without the scene heading.
     if slide:
         fig = plt.figure(figsize=(12.3, 4.1), dpi=100)
         caption = fig.text(.15, .955, "", fontsize=18, weight="bold", color=INK, ha="center", va="center")
@@ -171,6 +187,7 @@ def scene_learn(shots, agent, report, slide=False):
     fig.text(.49, .865 if slide else .742, "Blue: learned so far.  Black: true odds, hidden from the agent." if slide else
              "Blue bar: learned so far.  Black line: true odds, hidden from the agent.", fontsize=14 if slide else 13, color=MUTED)
     legend(fig, slide)
+    # Count outcomes per (fragile, units, event), starting at 0.5 each. The bars show the share of swaps.
     count = np.full((2, 3, 4), .5)
     running = []
     for s in shots:
@@ -179,12 +196,14 @@ def scene_learn(shots, agent, report, slide=False):
         running.append(100 * count[..., 0] / count.sum(axis=2))
 
     def bar(n):
+        """Set the bars and caption to the odds learned after `n` training shots."""
         for rect, value in zip(bars, (np.full(6, 25.) if n == 0 else running[n - 1].ravel())):
             rect.set_width(value)
         caption.set_text(f"Training shots: {n:,}")
 
     bar(0)
     yield from [grab(fig)] * 10
+    # Play the first episode shot by shot; the bars update partway through each shot.
     for step in range(1, slow + 1):
         for tick in range(1, 13):
             panel.draw(step, tick / 12)
@@ -194,6 +213,7 @@ def scene_learn(shots, agent, report, slide=False):
     panel.cross.remove()
     panel.beam.set_sizes([0])
     panel.event.set(text="Faster from here", color=MUTED, fontsize=16, weight="normal")
+    # Then jump through the remaining shots on a log scale in 80 frames.
     for i, n in enumerate(np.geomspace(slow + 1, len(shots), 80).astype(int)):
         bar(n)
         if i % 4 == 0:  # change the sheet five times a second, so it does not flicker
@@ -219,6 +239,7 @@ def scene_why(shots, report):
         texts.append((number, fig.text(.375, y + .038, "", fontsize=25, weight="bold", color=INK, va="center"),
                       fig.text(.375, y - .032, "", fontsize=19, color=MUTED, va="center")))
     note = fig.text(.5, .085, "", fontsize=17, color=INK, ha="center", va="center")
+    # Reveal one row at a time: the number counts up over 15 frames, then holds.
     for (total, color, head, detail), (number, title, line) in zip(rows, texts):
         title.set_text(head)
         line.set_text(detail)
@@ -237,6 +258,7 @@ def scene_duel(number, kind, color, title, report, trial, estimate, captions, pa
     fig, caption = canvas(number, kind, color, title)
     runs = [report["runs"][k][trial]["frames"] for k in ("learned", "planner")]
     panels, meters = [], []
+    # Left: the RL agent; right: the graph planner. Each has a beam-used meter below it.
     for left, name, tint, frames in ((.04, "RL agent", BLUE, runs[0]), (.53, "Graph planner", INK, runs[1])):
         panels.append(Panel(fig.add_axes((left, .285, .43, .475)), name, structure, frames, color=tint))
         ax = fig.add_axes((left + .165, .105, .20, .032))
@@ -249,6 +271,7 @@ def scene_duel(number, kind, color, title, report, trial, estimate, captions, pa
     legend(fig)
 
     def update(step, landed=True):
+        """Set the beam meters, the agent's estimate and the caption. `landed` is true once the shot has landed."""
         for (rect, text), frames in zip(meters, runs):
             used = frames[min(step, len(frames) - 1)].get("exposure", 0) if step else 0
             rect.set_width(used)
@@ -258,6 +281,7 @@ def scene_duel(number, kind, color, title, report, trial, estimate, captions, pa
 
     update(0)
     yield from [grab(fig)] * 34
+    # Play each action over `pace` frames, then hold the end for `hold` frames.
     for step in range(1, max(map(len, runs))):
         for tick in range(1, pace + 1):
             update(step, tick / pace > .55)
@@ -269,11 +293,13 @@ def scene_duel(number, kind, color, title, report, trial, estimate, captions, pa
 
 
 def scene_new(transfer, fresh):
+    """Scene 4: the RL agent on three new sheets, with completion rates from fresh starts."""
     fig, caption = canvas(4, "BENEFIT", GREEN, "It builds on new sheets with no new training")
     caption.set_text("Rates are for two sheets of each kind, with 1,000 fresh starts on each.")
     panels = []
     for left, width, title, prefix in ((.02, .30, "More locked sites", "More walls"), (.35, .30, "Target sealed by fragile sites", "Sealed"),
                                        (.67, .31, "Bigger sheet, 4 silicon", "Larger")):
+        # Show the first sheet of each kind with an example; the rate averages all sheets of that kind.
         same = [i for i, t in enumerate(transfer["sheets"]) if t["name"].startswith(prefix)]
         s = next(transfer["sheets"][i] for i in same if transfer["sheets"][i]["example"])
         share = [100 * np.mean([fresh[f"{k}-{i}"] for i in same]) for k in ("once", "graph")]
@@ -291,6 +317,7 @@ def scene_new(transfer, fresh):
 
 
 def scene_summary(transfer, fresh, training):
+    """Scene 6: a still of benefits and costs, computed from the saved results and held for 6 s."""
     total = {k: 100 * np.mean([fresh[f"{k}-{i}"] for i in range(len(transfer["sheets"]))]) for k in ("once", "graph")}
     beam = {k: np.mean([s["summary"][k]["exposure"] for s in transfer["sheets"]]) for k in ("policy", "planner")}
     fig = plt.figure(figsize=(12.8, 7.2), dpi=100)
@@ -312,6 +339,7 @@ def scene_summary(transfer, fresh, training):
 
 
 def main():
+    """Parse the arguments, build the chosen scenes, and write the GIF, a PNG of final frames, and the MOV."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--zip", type=Path, default=Path(__file__).resolve().parent / "fabrication.zip")
     parser.add_argument("--out", type=Path, default=Path("explainer"), help="output name without an extension")
@@ -321,8 +349,11 @@ def main():
     if args.slide:
         args.scenes = [1]
     module, agent, report, transfer, training = load(args.zip)
+    # Completion rates from fresh starts, saved by improved_agent/paper_agents.py.
     fresh = json.loads((Path(__file__).resolve().parent / "improved_agent/paper_agents.json").read_text())["fresh"]
+    # Training is repeated only when scene 1 or 2 needs the shots.
     shots = training_shots(module, agent, report, training) if {1, 2} & set(args.scenes) else None
+    # Scenes are built only when called. Scenes 3 and 5 get timed captions as (step, text) pairs.
     make = {
         1: lambda: scene_learn(shots, agent, report, args.slide),
         2: lambda: scene_why(shots, report),
@@ -353,6 +384,7 @@ def main():
     print("Wrote", args.out.with_suffix(".gif"), f"· {len(frames) / FPS:.0f} s")
     stills = [Image.fromarray(p[-1]) for p in parts]  # the last frame of each scene, for print
     width, height = stills[0].size
+    # Arrange the final frames two per row on a grey board.
     board = Image.new("RGB", (2 * width + 20, (len(stills) + 1) // 2 * (height + 20) - 20), "#bbbbbb")
     for i, still in enumerate(stills):
         board.paste(still, (i % 2 * (width + 20), i // 2 * (height + 20)))

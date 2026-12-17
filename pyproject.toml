@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "atomfab-gym"
 version = "0.6.3"
 description = "Open-ended silicon fabrication in graphene with Gymnasium and optional atomistic backends"
-readme = "README.md"
+readme = "ATOMFAB_GYM.md"
 requires-python = ">=3.11"
 license-files = ["LICENSE", "licenses/*.txt"]
 dependencies = ["numpy>=1.26", "scipy>=1.12", "ase>=3.26", "gymnasium>=1.0,<2"]

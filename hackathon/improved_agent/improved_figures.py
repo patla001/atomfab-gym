@@ -20,17 +20,20 @@ RULE_TEXT = {"aim": "Simulator's rule", "landing": "Stricter rule"}
 
 
 def spread(gaps, draws=4000):
+    """Mean of gaps[maze, trial] and a 95% bootstrap interval, resampling mazes and then trials."""
     g, rng = np.array(gaps), np.random.default_rng(0)
     boot = [g[rng.integers(len(g), size=len(g))[:, None], rng.integers(g.shape[1], size=g.shape)].mean() for _ in range(draws)]
     return g.mean(), *np.percentile(boot, (2.5, 97.5))
 
 
 def improved():
+    """Three panels: completion against training shots, both damage rules, and the lead on unseen mazes."""
     load = lambda name: json.loads((HERE / name).read_text())
     rows, final, longer, saved = map(load, ("improved.json", "final.json", "longer.json", "../robustness.json"))
     ceiling = next(r for r in rows if r["kind"] == "ceiling")["results"]
     learners = [r for r in rows if r["kind"] == "learner"]
     transfer = [r for r in final if r["kind"] == "transfer" and r["tier"] != "ring"]
+    # curve[rule, version, shots] = exact completion (%) of each seed, joined from the three result files
     curve = {}
     for rule in RULES:
         group = [r for r in learners if r["rule"] == rule]
@@ -44,6 +47,7 @@ def improved():
     fig.subplots_adjust(left=.045, right=.985, top=.86, bottom=.2, wspace=.28)
     caption = lambda ax, text: ax.text(0, -.235, text, transform=ax.transAxes, color=MUTED, fontsize=13)
 
+    # Panel a: mean line and seed range for each version, under the simulator's rule
     best = 100 * ceiling["aim"]["ceiling"]
     for name, color, text, marker in (("submitted", MUTED, "RL agent, first version", "s"), ("improved", BLUE, "RL agent, final", "o")):
         steps = sorted(s for r, n, s in curve if r == "aim" and n == name)
@@ -60,6 +64,7 @@ def improved():
     a.legend(loc="lower right", frameon=False, fontsize=14)
     caption(a, "Ring. Mean and range of 10 seeds. Axis starts at 50%.")
 
+    # Panel b: one group of bars per damage rule. The best possible is a hollow dashed bar.
     names = (("graph", "Graph planner", CARBON), ("submitted", "First version", MUTED), ("improved", "Final RL agent", BLUE), ("ceiling", "Best possible", GREEN))
     for j, rule in enumerate(RULES):
         for i, (key, text, color) in enumerate(names):
@@ -77,6 +82,8 @@ def improved():
     b.legend(loc="upper left", frameon=False, ncols=2, fontsize=13, columnspacing=1, handlelength=1.2)
     caption(b, "Ring. First version: 1,536 shots. Final: 12,288. Lines: 10 seeds.")
 
+    # Panel c: lead over the tuned graph planner on the unseen mazes, paired by trial. The planner given the
+    # true odds ("mine" in robustness.json) and the RL agent trained on the ring only.
     for rule, y in (("aim", 1), ("landing", 0)):
         find = lambda row: next(m for m in saved["mazes"] if (m["tier"], m["maze"]) == (row["tier"], row["maze"]))["results" if rule == "aim" else "strict"]
         done = lambda m, name: 100 * np.array(m[name]["success"], float)
@@ -101,6 +108,7 @@ def improved():
 
 
 def beam_map(rule="aim"):
+    """Where each agent fires on the ring in the hybrid trials: exposure per site and where sheets were damaged."""
     load = lambda name: json.loads((HERE / name).read_text())
     data = {d["name"]: d for d in load("hybrid_ring.json") + load("hybrid_final.json") if d["rule"] == rule}
     xy, edges = lattice_projection(Lattice(4, 3))
@@ -108,6 +116,8 @@ def beam_map(rule="aim"):
     fig.subplots_adjust(left=.01, right=.99, top=.93, bottom=.19, wspace=.04)
     for ax, (key, text) in zip(axes, (("graph", "Graph planner"), ("submitted", "RL agent, first version"), ("final", "RL agent, final"))):
         trials = data[key]["trials"]
+        # 48 sites on the 4 x 3 sheet. shots: mean exposure units aimed at each site per trial. hurt: damage count
+        # at the landing site, or the aimed site when there was no stray swap.
         shots, hurt = np.zeros(48), np.zeros(48, int)
         for t in trials:
             for action, event, aimed, landed, units, _ in t["events"]:
@@ -117,6 +127,7 @@ def beam_map(rule="aim"):
         ax.add_collection(LineCollection(xy[edges], colors=GRID, linewidths=2.5, zorder=0))
         ax.scatter(*xy.T, s=45, color=CARBON, zorder=1)
         ax.scatter(*xy.T, s=1500 * shots, color=AMBER, alpha=.55, linewidth=0, zorder=2)
+        # Ring markers: target sites 15, 17, 29; fragile sites 6, 14, 18; locked site 16
         ax.scatter(*xy[[15, 17, 29]].T, s=260, facecolor="none", edgecolor=GREEN, linewidth=2.4, zorder=3)
         ax.scatter(*xy[[6, 14, 18]].T, s=230, marker="D", facecolor="none", edgecolor=ORANGE, linewidth=2.2, zorder=3)
         ax.scatter(*xy[[16]].T, s=210, marker="s", facecolor="none", edgecolor=VIOLET, linewidth=2.2, zorder=3)

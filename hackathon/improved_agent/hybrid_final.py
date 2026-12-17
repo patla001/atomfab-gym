@@ -2,6 +2,7 @@
 from hybrid_ring import *
 
 def final(rule):
+    """Plan with the odds from hybrid training in final.json, then play the 128 starts in hybrid JAX MD."""
     learned = next(r for r in json.loads((HERE / "final.json").read_text()) if r["kind"] == "hybrid_training" and r["rule"] == rule)["learned"]
     obs, model, rows, kernels = ring_setup()
     table = plan(model, learned)
@@ -14,6 +15,8 @@ if __name__ == "__main__":
     with ProcessPoolExecutor(2, mp_context=get_context("spawn")) as pool:
         done = list(pool.map(final, RULES))
     (HERE / "hybrid_final.json").write_text(json.dumps(done))
+    # Compare with hybrid_ring.json on the same starts. w: only the final agent built it, l: only the other did.
+    # A two-sided sign test on w and l gives the p value.
     old = {(d["rule"], d["name"]): d["trials"] for d in json.loads((HERE / "hybrid_ring.json").read_text())}
     for d in done:
         t = d["trials"]

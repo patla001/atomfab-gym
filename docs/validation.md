@@ -120,6 +120,6 @@ JAX_PLATFORMS=cpu OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m pytest -q
 python -m build --wheel --outdir ../atomfab-dist
 ```
 
-Install the wheel in a separate virtual environment and change to a directory outside the checkout for the [quick start](../README.md#quick-start). For notebook verification, install the matching extras and run the files installed under `share/atomfab-gym`. The examples use temporary output directories. Save files from `out` before closing the kernel to retain them.
+Install the wheel in a separate virtual environment and change to a directory outside the checkout for the [quick start](../ATOMFAB_GYM.md#quick-start). For notebook verification, install the matching extras and run the files installed under `share/atomfab-gym`. The examples use temporary output directories. Save files from `out` before closing the kernel to retain them.
 
 The repository tests include the trimer refit, hashes of the four fixed evaluation plans, large connected and disconnected drawings, target sampling, mask and command checks, read-only callback isolation and physics regressions. The broader historical comparisons used a separate local validation archive. The Gym and its tests require no archive. Live experimental workers, independent experimental calibration, GPU performance and platforms other than Linux were outside this validation. Synthetic exposure has no physical duration.

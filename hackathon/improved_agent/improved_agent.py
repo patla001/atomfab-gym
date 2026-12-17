@@ -29,6 +29,7 @@ from atomfab_gym.agents.reference import baseline
 from planning_agent import PlanningAgent, _Model
 
 HERE = Path(__file__).resolve().parent
+# Outcome index in the count arrays: swap, stray swap (onto another neighbor), damage, miss
 ORDER = {"exchange": 0, "unintended": 1, "damage": 2, "miss": 3}
 CHECKPOINTS = (96, 192, 384, 768, 1536)
 RULES = ("aim", "landing")
@@ -38,14 +39,17 @@ class LandingRule:
     """The simulator with one change: a stray swap onto a fragile site is damaged as often as an aimed one."""
 
     def __init__(self, env, seed):
+        """Wrap an environment, with its own random numbers for the extra damage."""
         self.env, self.rng = env, np.random.default_rng([seed, 9])
 
     def reset(self, **options):
+        """Reset, and store each site's chance of staying undamaged after a swap onto it."""
         obs, info = self.env.reset(**options)
         self.risk = study.survival(obs["site_rates"].astype(float))
         return obs, info
 
     def step(self, action):
+        """Step, and turn a stray swap into damage with the landing site's damage odds."""
         obs, reward, done, cut, info = self.env.step(action)
         if info["event"] == "unintended" and self.rng.random() > self.risk[info["actual_site"], decode_action(action)[2] - 1]:
             info = {**info, "event": "damage", "success": False, "stray_damage": True}
@@ -54,6 +58,7 @@ class LandingRule:
 
 
 def ring_env(rule, seed):
+    """Fast simulator on the training target (the ring), under the given damage rule."""
     design, settings = study.make_maze("ring", 0)
     env = FabricationEnv(design, settings, reward_fn=study.shaped)
     return env if rule == "aim" else LandingRule(env, seed)
@@ -64,10 +69,12 @@ def directed_training(env, steps, seed, checkpoints=()):
     rng = np.random.default_rng(seed)
     obs, _ = env.reset(seed=seed)
     fragile = (obs["site_rates"][:, 0, 2] > .1).astype(int)  # told which sites are fragile, not the odds
+    # Outcome counts, axes (ordinary or fragile site, units - 1, outcome in ORDER), starting at 0.5 each
     counts = np.full((2, 3, 4), .5)
     strays = np.zeros((3, 2))  # stray swaps onto fragile sites: (units, safe or damaged)
     tried, learned = np.zeros((2, 3)), {}
     for step in range(1, steps + 1):
+        # Actions are numbered slot * 9 + direction * 3 + (units - 1). Find the kind of site each legal shot aims at.
         sites = silicon_sites(obs)
         legal = np.flatnonzero(obs["action_mask"])
         slots, directions, units = legal // 9, legal % 9 // 3, legal % 3
@@ -77,6 +84,7 @@ def directed_training(env, steps, seed, checkpoints=()):
         slot, _, spend = decode_action(action)
         several = obs["action_mask"].reshape(-1, 3, 3)[slot].any(axis=1).sum() > 1
         obs, _, done, cut, info = env.step(action)
+        # Record the outcome. Stray swaps that land on fragile sites also feed the damage-rule test.
         stray = info["event"] == "unintended" or info.get("stray_damage", False)
         cell = fragile[info["requested_site"]], spend - 1
         tried[cell] += 1
@@ -94,7 +102,10 @@ def directed_training(env, steps, seed, checkpoints=()):
 def belief(counts, strays):
     """Estimated odds, and the probability that damage follows the landing site."""
     rates = counts / counts.sum(axis=2, keepdims=True)
+    # Chance a fragile site survives, per units: swap / (swap + damage)
     survive = rates[1, :, 0] / (rates[1, :, 0] + rates[1, :, 2])
+    # Log likelihood of the stray-swap results under each rule. The landing_rule value is the chance of
+    # the landing rule, with both rules equally likely beforehand.
     landing = (strays[:, 0] * np.log(survive) + strays[:, 1] * np.log(1 - survive)).sum()
     aim = strays[:, 1].sum() * np.log(1e-3)  # damage at a stray landing is almost impossible under this rule
     return dict(rates=rates.tolist(), survive=survive.tolist(), strays=strays.astype(int).tolist(),
@@ -103,6 +114,7 @@ def belief(counts, strays):
 
 def plan(model, learned):
     """Best plan for completed builds under the learned odds and the more likely damage rule."""
+    # Swap the learned odds into the model for a moment, build the transition kernel, then put the true odds back
     true = model.rates
     fragile = (true[:, 0, 2] > .1).astype(int)
     model.rates = np.asarray(learned["rates"])[fragile]
@@ -110,31 +122,38 @@ def plan(model, learned):
     if learned["landing_rule"] > .5:
         kernel.survive = np.where(fragile[:, None], np.asarray(learned["survive"]), 1.)[model.dest]
     model.rates = true
-    return kernel.improve()[0]
+    return kernel.improve()[0]  # backward induction over every layout
 
 
 def exact(kernel, table):
     """Exact completion probability of a plan, from every layout with the full budget, under the true odds."""
+    # value[exposure left, layout]. Layout 0 is the finished target (value 1). The extra last column is the
+    # "no move" layout n, worth 0. Loop over shots left, from 1 up to the horizon.
     n, rows = kernel.n, np.arange(kernel.n)
     value = np.zeros((kernel.budget + 1, n + 1))
     value[:, 0] = 1
     e = np.arange(kernel.budget + 1)[:, None]
     for a in range(1, kernel.horizon + 1):
+        # The plan's action for every (exposure left, layout). A 3-D table also depends on shots left;
+        # a 2-D table only on the units still affordable (1 to 3).
         t = (table[a] if table.ndim == 3 else table[np.clip(e[:, 0], 1, 3) - 1]).astype(int)
         i, d, u = t // 9, t % 9 // 3, t % 3
         left = np.maximum(e - u - 1, 0)
+        # Kernel arrays are (layout, silicon, direction, units). Swap, miss, then stray swaps to the two
+        # other directions, split evenly among the legal ones and kept only if the landing site survives.
         new = kernel.hit[rows, i, d, u] * value[left, kernel.succ[rows, i, d]] + kernel.miss[rows, i, d, u] * value[left, rows]
         for o in (1, 2):
             other = (d + o) % 3
             new += (kernel.slip[rows, i, d, u] * kernel.share[rows, i, d] * kernel.legal[rows, i, other]
                     * kernel.survive[rows, i, other, u] * value[left, kernel.succ[rows, i, other]])
-        new = np.where(kernel.legal[rows, i, d] & (e > u), new, 0.)
+        new = np.where(kernel.legal[rows, i, d] & (e > u), new, 0.)  # illegal or unaffordable: build fails
         value = np.pad(new, ((0, 0), (0, 1)))
         value[:, 0] = 1
     return value[kernel.budget, :n]
 
 
 def ring_setup():
+    """Ring model of every layout, 400 evaluation start layouts as rows, and a true-odds kernel for each damage rule."""
     with ring_env("aim", 0) as env:
         obs, _ = env.reset(seed=0)
         starts = [tuple(sorted(silicon_sites(env.reset(seed=990_000 + i)[0]))) for i in range(400)]
@@ -156,6 +175,7 @@ def run_ceiling():
         tuned = study.tune_graph_planner(obs, model, kernel, rows)[2]
         out[rule] = dict(ceiling=float(value[rows].mean()), tuned=float(exact(kernel, tuned)[rows].mean()),
                          **{k: float(exact(kernel, t)[rows].mean()) for k, t in tables.items()})
+        # Self-check: exact() must agree with the solver's own value for the best plan
         assert abs(exact(kernel, best)[rows].mean() - value[rows].mean()) < 1e-9
     return dict(kind="ceiling", results=out)
 
@@ -192,6 +212,7 @@ def run_transfer(tier, number, trials):
 
 
 def main():
+    """Run every job in parallel and save improved.json, or with --report-only just print the saved tables."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--trials", type=int, default=150)
@@ -200,6 +221,7 @@ def main():
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args()
     if not args.report_only:
+        # Unseen mazes: 8 per tier, 6 for the large tier. Learners: 10 seeds per rule. Plus the ceiling job.
         mazes = [(t, m) for t in study.TIERS if t != "ring" for m in range(6 if t == "large" else 8)]
         jobs = [(run_learner, rule, s) for rule in RULES for s in range(1, args.seeds + 1)]
         jobs += [(run_transfer, t, m, args.trials) for t, m in reversed(mazes)] + [(run_ceiling,)]
@@ -220,6 +242,7 @@ def lead(transfer, saved, rule, other, draws=4000):
         base = next(m for m in saved["mazes"] if (m["tier"], m["maze"]) == (row["tier"], row["maze"]))
         theirs = base["results" if rule == "aim" else "strict"][other]["success"]
         gaps.append(100 * (np.array(row["results"][rule]["success"], float) - np.array(theirs, float)))
+    # gaps[maze, trial]. Each draw resamples mazes, then trials within each maze.
     gaps, rng = np.array(gaps), np.random.default_rng(0)
     m, t = gaps.shape
     boot = [gaps[rng.integers(m, size=m)[:, None], rng.integers(t, size=(m, t))].mean() for _ in range(draws)]
@@ -227,6 +250,7 @@ def lead(transfer, saved, rule, other, draws=4000):
 
 
 def summarize(rows):
+    """Print ring results per rule and training size, then the lead on the unseen mazes over the saved controllers."""
     ceiling = next(r for r in rows if r["kind"] == "ceiling")["results"]
     learners = [r for r in rows if r["kind"] == "learner"]
     print("\nRing, exact completion (%)")

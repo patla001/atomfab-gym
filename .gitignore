@@ -22,3 +22,6 @@ htmlcov/
 runs/
 dimer_replay.html
 /hackathon/fabrication.zip
+
+# Written by the notebook and the study scripts
+/hackathon/planning_agent.py
